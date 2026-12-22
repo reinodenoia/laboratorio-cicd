@@ -1,0 +1,74 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar entorno
+        uses: ./.github/actions/setup-python-env
+
+      - name: Revisar estilo del código (flake8)
+        run: flake8 .
+
+      - name: Generar la web
+        run: python build.py
+
+      - name: Guardar la web como artefacto
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    needs: build
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar entorno
+        uses: ./.github/actions/setup-python-env
+
+      - name: Ejecutar tests (pytest)
+        run: |
+          mkdir -p reports
+          pytest -v --junitxml=reports/junit.xml
+
+      - name: Guardar informe de tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: informe-tests
+          path: reports/junit.xml
+
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-24.04
+    needs: [build, test]
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publicar en GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
